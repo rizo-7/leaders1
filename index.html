@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Student Leaderboard</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; padding: 20px; color: #333; }
+        .container { max-width: 1100px; margin: auto; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); }
+        
+        h1 { text-align: center; color: #1a73e8; margin-bottom: 5px; }
+        .subtitle { text-align: center; color: #666; font-size: 0.9em; margin-bottom: 20px; }
+        
+        #loading { text-align: center; font-style: italic; color: #1a73e8; padding: 20px; }
+        #error-msg { text-align: center; color: #d93025; background: #ffebee; padding: 15px; border-radius: 8px; display: none; margin: 10px 0; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; overflow-x: auto; display: block; }
+        th { background: #1a73e8; color: white; padding: 14px 10px; font-weight: 600; }
+        td { padding: 12px 10px; border-bottom: 1px solid #eee; text-align: center; }
+        
+        /* Highlighting the Top 3 */
+        tbody tr:nth-child(1) { background: #fff9c4; font-weight: bold; } /* Gold */
+        tbody tr:nth-child(2) { background: #f5f5f5; } /* Silver */
+        tbody tr:nth-child(3) { background: #fff3e0; } /* Bronze */
+        
+        .total { font-weight: bold; color: #d93025; background: #fff5f5; }
+        .rank-col { width: 50px; }
+        .name-col { text-align: left; min-width: 150px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🏆 Student Leaderboard</h1>
+    <div class="subtitle" id="updateTime">Initializing...</div>
+    
+    <div id="loading">Gathering scores from Google Sheets...</div>
+    <div id="error-msg"></div>
+
+    <table id="leaderboard" style="display:none;">
+        <thead>
+            <tr id="headerRow">
+                <th class="rank-col">Rank</th>
+                <th class="name-col">Student Name</th>
+                </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+    </table>
+</div>
+
+<script>
+    // 1. YOUR CONFIGURATION
+    const sheetId = '1HNCdvKIXnvUku9cg5GoyJo2GUSeDGCuuI4HDf3Bl2qg'; 
+    const csvURL = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv`;
+
+    async function updateLeaderboard() {
+        const loadingEl = document.getElementById('loading');
+        const errorEl = document.getElementById('error-msg');
+        const tableEl = document.getElementById('leaderboard');
+
+        try {
+            const response = await fetch(csvURL);
+            if (!response.ok) throw new Error("Could not fetch data. Check Sheet permissions.");
+            
+            const text = await response.text();
+            const rows = text.split('\n').filter(row => row.trim() !== ''); // Remove empty rows
+            
+            // Skip the first row (headers)
+            const dataRows = rows.slice(1); 
+
+            let students = dataRows.map(row => {
+                // Handle CSV splitting (handles commas inside quotes if necessary)
+                const cols = row.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/); 
+                
+                if (cols.length < 2) return null;
+                
+                // Name (Col 0), Days 1-12 (Cols 1-12), Total (Col 13)
+                const dayScores = cols.slice(1, 13).map(val => val.trim() || "0");
+                const totalScore = parseFloat(cols[13]) || 0;
+
+                return { 
+                    name: cols[0].replace(/"/g, ''), // Clean quotes from names
+                    scores: dayScores, 
+                    total: totalScore 
+                };
+            }).filter(s => s !== null);
+
+            // SORT: Highest total score at the top
+            students.sort((a, b) => b.total - a.total);
+
+            render(students);
+            
+            // Show last update time
+            document.getElementById('updateTime').innerText = `Last Updated: ${new Date().toLocaleTimeString()}`;
+
+        } catch (e) {
+            loadingEl.style.display = 'none';
+            errorEl.style.display = 'block';
+            errorEl.innerText = `⚠️ Error: ${e.message}. Ensure the Google Sheet is set to 'Anyone with the link can view'.`;
+            console.error(e);
+        }
+    }
+
+    function render(data) {
+        const header = document.getElementById('headerRow');
+        const tbody = document.getElementById('tableBody');
+        
+        // Add Dynamic Headers (D1-D12 + Total) only if they aren't there
+        if(header.children.length <= 2) {
+            for(let i=1; i<=12; i++) {
+                header.innerHTML += `<th>D${i}</th>`;
+            }
+            header.innerHTML += `<th>Total</th>`;
+        }
+
+        // Build Table Body
+        tbody.innerHTML = data.map((student, index) => `
+            <tr>
+                <td>${index + 1}</td>
+                <td class="name-col">${student.name}</td>
+                ${student.scores.map(score => `<td>${score}</td>`).join('')}
+                <td class="total">${student.total}</td>
+            </tr>
+        `).join('');
+
+        // Switch Visibility
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('leaderboard').style.display = 'table';
+    }
+
+    // Run on load
+    updateLeaderboard();
+
+    // Optional: Refresh every 5 minutes
+    setInterval(updateLeaderboard, 300000);
+</script>
+
+</body>
+</html>
